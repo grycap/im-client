@@ -7,10 +7,10 @@ Prerequisites
 -------------
 
 The :program:`im_client` needs at least Python 3.8 to run.
-It also needs the Python library `requests`, `radl` and `netaddr` to be installed.
+It also needs the Python libraries `httpx`, `requests`, `radl` and `netaddr` to be installed.
 You can install it using pip with the following command:
 
-   $ pip install requests radl netaddr
+   $ pip install httpx requests radl netaddr
 
 Invocation
 ----------

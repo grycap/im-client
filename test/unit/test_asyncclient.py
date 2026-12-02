@@ -20,6 +20,7 @@ import sys
 import unittest
 
 import httpx
+import requests
 
 sys.path.append("..")
 sys.path.append(".")
@@ -71,9 +72,9 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
         """
         The async client must build exactly the same Authorization header as the sync client.
         """
-        sync = IMClient.init_client(IM_URL, AUTH)
-        async_client = AsyncIMClient.init_client(IM_URL, AUTH, transport=httpx.MockTransport(lambda r: None))
-        self.assertEqual(sync.rest_auth_data, async_client.rest_auth_data)
+        with IMClient.init_client(IM_URL, AUTH) as sync:
+            async_client = AsyncIMClient.init_client(IM_URL, AUTH, transport=httpx.MockTransport(lambda r: None))
+            self.assertEqual(sync.rest_auth_data, async_client.rest_auth_data)
         await async_client.aclose()
 
     async def test_auth_header_multiline_parity(self):
@@ -81,9 +82,9 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
         Newlines inside auth values must be escaped exactly as in the sync client.
         """
         auth = [{"type": "InfrastructureManager", "username": "user", "password": "line1\nline2"}]
-        sync = IMClient.init_client(IM_URL, auth)
-        async_client = AsyncIMClient.init_client(IM_URL, auth, transport=httpx.MockTransport(lambda r: None))
-        self.assertEqual(sync.rest_auth_data, async_client.rest_auth_data)
+        with IMClient.init_client(IM_URL, auth) as sync:
+            async_client = AsyncIMClient.init_client(IM_URL, auth, transport=httpx.MockTransport(lambda r: None))
+            self.assertEqual(sync.rest_auth_data, async_client.rest_auth_data)
         self.assertIn("password = line1\\\\nline2;", async_client.rest_auth_data)
         await async_client.aclose()
 
@@ -91,10 +92,10 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
         """
         A string auth value must be passed through verbatim.
         """
-        sync = IMClient.init_client(IM_URL, "Bearer sometoken")
-        async_client = AsyncIMClient.init_client(IM_URL, "Bearer sometoken",
-                                                 transport=httpx.MockTransport(lambda r: None))
-        self.assertEqual(sync.rest_auth_data, async_client.rest_auth_data)
+        with IMClient.init_client(IM_URL, "Bearer sometoken") as sync:
+            async_client = AsyncIMClient.init_client(IM_URL, "Bearer sometoken",
+                                                     transport=httpx.MockTransport(lambda r: None))
+            self.assertEqual(sync.rest_auth_data, async_client.rest_auth_data)
         self.assertEqual(async_client.rest_auth_data, "Bearer sometoken")
         await async_client.aclose()
 
@@ -229,6 +230,26 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
             outputs = await client.create_wait_outputs("system node ()", "yaml", poll_interval=0)
 
         self.assertEqual(outputs, {"infid": "inf1", "output1": "value1", "output2": "value2"})
+
+    def test_sync_adapter_delegates_and_translates_errors(self):
+        """The sync facade reuses AsyncIMClient and retains requests exceptions."""
+        transport, recorded = self.get_transport()
+        client = IMClient.init_client(IM_URL, AUTH, transport=transport)
+        try:
+            self.assertEqual(client.create("system node ()"), "inf1")
+            self.assertEqual(recorded[0].method, "POST")
+            with self.assertRaises(requests.HTTPError):
+                client.get_infra_property("unknown", "outputs")
+        finally:
+            client.close()
+
+        self.assertTrue(client._async_client._client.is_closed)
+
+    async def test_sync_adapter_inside_running_loop(self):
+        """The sync facade can run while the calling thread owns another event loop."""
+        transport, _ = self.get_transport()
+        with IMClient.init_client(IM_URL, AUTH, transport=transport) as client:
+            self.assertEqual(client.create("system node ()"), "inf1")
 
     async def test_aclose(self):
         """

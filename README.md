@@ -40,9 +40,9 @@ IM is based on python, so Python 3 or higher runtime and standard
 library must be installed in the system.
 
 It is also required the [RADL parser](https://github.com/grycap/radl),
-available in pip as the 'RADL' package. It is also required the Python
-[Requests library](http://docs.python-requests.org/)
-available as 'python-requests' in O.S. packages or 'requests' in pip.
+available in pip as the 'RADL' package, the [HTTPX library](https://www.python-httpx.org/)
+for HTTP requests, and the [Requests library](http://docs.python-requests.org/)
+for compatibility with the synchronous client's exception interface.
 
 ### 1.2 INSTALLING
 
@@ -485,14 +485,21 @@ IMClient can also be used as a Python library to access IM (since version
    inf_id = client.create(inf_desc)
    ...
    client.destroy(inf_id)
+   client.close()
 ```
 
 ### 1.6 ASYNC PYTHON CLIENT
 
-`AsyncIMClient` provides the same operations as `IMClient` but performs the REST
-calls asynchronously using `httpx`, reusing a single connection across calls
-and applying a configurable per-request timeout. It can be used as an async
-context manager so the connection pool is always released:
+`AsyncIMClient` is the single implementation of the IM REST operations. The
+synchronous `IMClient` delegates to it through a compatibility facade, so
+existing synchronous callers keep the same methods, return values, and
+`requests` exception types without maintaining two client implementations.
+`IMClient` also supports `close()` and the regular `with` statement.
+
+For asynchronous applications, `AsyncIMClient` performs REST calls using
+`httpx`, reusing a single connection across calls and applying a configurable
+per-request timeout. It can be used as an async context manager so the
+connection pool is always released:
 
 ```py
    import asyncio

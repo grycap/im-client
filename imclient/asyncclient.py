@@ -19,11 +19,13 @@
 import asyncio
 import os
 from optparse import Values
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, AsyncGenerator, Dict, List, Literal, Optional, Tuple, Union
 
 import httpx
 
-from imclient.imclient import IMClient, DescTypes
+
+DescTypes = Literal["radl", "json", "yaml", "yml"]
+AsyncVMGenerator = AsyncGenerator[Tuple[str, Optional[str]], None]
 
 #: Default per-request timeout (in seconds) applied by the async client.
 DEFAULT_TIMEOUT: float = 60.0
@@ -47,13 +49,15 @@ class AsyncIMClient:
     """
 
     def __init__(self, options: Values, auth_data: Union[str, List[Dict[str, str]], None],
-                 args: List[str], timeout: Optional[float] = None,
+                 args: List[str], timeout: Union[float, httpx.Timeout, None] = None,
                  transport: Optional[httpx.AsyncBaseTransport] = None) -> None:
         self.args: List[str] = args
         self.options: Values = options
         self.auth_data: Union[str, List[Dict[str, str]], None] = auth_data
+        # Imported lazily to avoid a module cycle: the sync adapter imports this module.
+        from imclient.imclient import IMClient
         self.rest_auth_data: str = IMClient.build_auth_data(auth_data)
-        self.timeout: float = timeout if timeout is not None else DEFAULT_TIMEOUT
+        self.timeout: Union[float, httpx.Timeout] = timeout if timeout is not None else DEFAULT_TIMEOUT
         self._client: httpx.AsyncClient = httpx.AsyncClient(verify=self.options.verify,
                                                             timeout=self.timeout,
                                                             transport=transport)
@@ -92,6 +96,13 @@ class AsyncIMClient:
         Close the underlying HTTP connection pool.
         """
         await self._client.aclose()
+
+    async def _request(self, method: str, url: str, headers: Optional[Dict[str, str]] = None,
+                       params: Optional[Dict[str, str]] = None, content: Optional[str] = None) -> httpx.Response:
+        """Perform a REST request and raise for non-successful responses."""
+        resp = await self._client.request(method, url, headers=headers, params=params, content=content)
+        resp.raise_for_status()
+        return resp
 
     async def create(self, inf_desc: str, desc_type: DescTypes = "radl", asyncr: bool = False,
                      dry_run: bool = False) -> Any:
@@ -217,3 +228,172 @@ class AsyncIMClient:
         outputs = await self.get_infra_property(inf_id, "outputs")
         outputs["infid"] = inf_id
         return outputs
+
+    async def removeresource(self, inf_id: str, vm_list: List[int],
+                             context: Optional[bool] = None) -> List[int]:
+        """Remove the specified VMs from an infrastructure."""
+        vm_list_str = ",".join(str(vm_id) for vm_id in vm_list)
+        headers = {"Authorization": self.rest_auth_data}
+        url = "%s/infrastructures/%s/vms/%s" % (self.options.restapi.rstrip("/"), inf_id, vm_list_str)
+        params = {"context": "0"} if context is False else None
+        await self._request("DELETE", url, headers=headers, params=params)
+        return vm_list
+
+    async def addresource(self, inf_id: str, inf_desc: str, desc_type: DescTypes,
+                          context: Optional[bool] = None) -> List[str]:
+        """Add resources to an infrastructure and return the new VM IDs."""
+        headers = {"Authorization": self.rest_auth_data, "Accept": "application/json"}
+        if desc_type in ("yaml", "yml"):
+            headers["Content-Type"] = "text/yaml"
+        elif desc_type == "json":
+            headers["Content-Type"] = "application/json"
+        url = "%s/infrastructures/%s" % (self.options.restapi, inf_id)
+        params = {"context": "0"} if context is False else None
+        resp = await self._request("POST", url, headers=headers, params=params, content=str(inf_desc))
+        return [os.path.basename(list(elem.values())[0]) for elem in resp.json()["uri-list"]]
+
+    async def alter(self, inf_id: str, vm_id: str, inf_desc: str) -> str:
+        """Modify the features of a VM and return its updated RADL."""
+        headers = {"Authorization": self.rest_auth_data}
+        url = "%s/infrastructures/%s/vms/%s" % (self.options.restapi, inf_id, vm_id)
+        resp = await self._request("PUT", url, headers=headers, content=str(inf_desc))
+        return resp.text
+
+    async def reconfigure(self, inf_id: str, inf_desc: str, desc_type: DescTypes = "radl",
+                          vm_list: Optional[List[int]] = None) -> None:
+        """Reconfigure all or selected VMs in an infrastructure."""
+        headers = {"Authorization": self.rest_auth_data}
+        if desc_type == "json":
+            headers["Content-Type"] = "application/json"
+        elif desc_type in ("yaml", "yml"):
+            headers["Content-Type"] = "text/yaml"
+        url = "%s/infrastructures/%s/reconfigure" % (self.options.restapi, inf_id)
+        params = {}
+        if vm_list:
+            params["vm_list"] = ",".join(str(vm_id) for vm_id in vm_list)
+        await self._request("PUT", url, headers=headers, params=params, content=str(inf_desc))
+
+    async def getvminfo(self, inf_id: str, vm_id: str, prop: Optional[str] = None,
+                        system_name: Optional[str] = None) -> str:
+        """Get VM information, optionally returning one property or filtering by system name."""
+        headers = {"Authorization": self.rest_auth_data}
+        url = "%s/infrastructures/%s/vms/%s" % (self.options.restapi, inf_id, vm_id)
+        if prop and not system_name:
+            url += "/" + prop
+        resp = await self._request("GET", url, headers=headers)
+        if not system_name:
+            return resp.text
+
+        from radl import radl_parse
+        radl_info = radl_parse.parse_radl(resp.text)
+        if radl_info.systems[0].name != system_name:
+            return ""
+        if prop:
+            return radl_info.systems[0].getValue(prop)
+        return resp.text
+
+    async def _get_vms_info_generator(self, inf_id: str, vm_ids: List[str], prop: Optional[str],
+                                      system_name: Optional[str]) -> AsyncVMGenerator:
+        """Yield VM information, preserving the sync client's per-VM error behavior."""
+        for vm_id in vm_ids:
+            try:
+                radl = await self.getvminfo(inf_id, vm_id, prop, system_name)
+            except Exception:
+                radl = None
+            yield vm_id, radl
+
+    async def getinfo(self, inf_id: str, prop: Optional[str] = None,
+                      system_name: Optional[str] = None) -> AsyncVMGenerator:
+        """Get infrastructure VMs and return an async generator yielding their information."""
+        headers = {"Authorization": self.rest_auth_data, "Accept": "application/json"}
+        url = "%s/infrastructures/%s" % (self.options.restapi, inf_id)
+        resp = await self._request("GET", url, headers=headers)
+        vm_ids = [os.path.basename(list(elem.values())[0]) for elem in resp.json()["uri-list"]]
+        return self._get_vms_info_generator(inf_id, vm_ids, prop, system_name)
+
+    async def list_infras(self, flt: Optional[str] = None) -> List[str]:
+        """Return infrastructure IDs, optionally filtered by a regular expression."""
+        headers = {"Authorization": self.rest_auth_data, "Accept": "application/json"}
+        url = "%s/infrastructures" % self.options.restapi
+        params = {"filter": flt} if flt else None
+        resp = await self._request("GET", url, headers=headers, params=params)
+        return [os.path.basename(list(elem.values())[0]) for elem in resp.json()["uri-list"]]
+
+    async def infra_op(self, inf_id: str, operation: str) -> None:
+        """Start or stop an infrastructure."""
+        headers = {"Authorization": self.rest_auth_data}
+        url = "%s/infrastructures/%s/%s" % (self.options.restapi, inf_id, operation)
+        await self._request("PUT", url, headers=headers)
+
+    async def start_infra(self, inf_id: str) -> None:
+        """Start a previously stopped infrastructure."""
+        await self.infra_op(inf_id, "start")
+
+    async def stop_infra(self, inf_id: str) -> None:
+        """Stop an infrastructure."""
+        await self.infra_op(inf_id, "stop")
+
+    async def vm_op(self, inf_id: str, vm_id: str, operation: str) -> None:
+        """Start, stop or reboot a VM."""
+        headers = {"Authorization": self.rest_auth_data}
+        url = "%s/infrastructures/%s/vms/%s/%s" % (self.options.restapi, inf_id, vm_id, operation)
+        await self._request("PUT", url, headers=headers)
+
+    async def start_vm(self, inf_id: str, vm_id: str) -> None:
+        """Start a previously stopped VM."""
+        await self.vm_op(inf_id, vm_id, "start")
+
+    async def stop_vm(self, inf_id: str, vm_id: str) -> None:
+        """Stop a VM."""
+        await self.vm_op(inf_id, vm_id, "stop")
+
+    async def reboot_vm(self, inf_id: str, vm_id: str) -> None:
+        """Reboot a VM."""
+        await self.vm_op(inf_id, vm_id, "reboot")
+
+    async def getversion(self) -> str:
+        """Return the IM server version."""
+        url = "%s/version" % self.options.restapi
+        resp = await self._request("GET", url)
+        return resp.text
+
+    async def export_data(self, inf_id: str, delete: Optional[bool] = None) -> dict:
+        """Export infrastructure data, optionally deleting it after export."""
+        if len(self.args) >= 2:
+            delete = bool(int(self.args[1]))
+        headers = {"Authorization": self.rest_auth_data, "Accept": "application/json"}
+        url = "%s/infrastructures/%s/data" % (self.options.restapi, inf_id)
+        params = {"delete": "yes"} if delete else None
+        resp = await self._request("GET", url, headers=headers, params=params)
+        return resp.json()["data"]
+
+    async def import_data(self, data: str) -> str:
+        """Import infrastructure data and return the new infrastructure ID."""
+        headers = {"Authorization": self.rest_auth_data}
+        url = "%s/infrastructures" % self.options.restapi
+        resp = await self._request("PUT", url, headers=headers, content=data)
+        return os.path.basename(resp.text)
+
+    async def get_cloud_info(self, cloud_id: str, operation: str) -> Union[list, dict]:
+        """Get images or quotas for a cloud provider from the auth data."""
+        headers = {"Authorization": self.rest_auth_data, "Accept": "application/json"}
+        url = "%s/clouds/%s/%s" % (self.options.restapi, cloud_id, operation)
+        resp = await self._request("GET", url, headers=headers)
+        return resp.json()[operation]
+
+    async def get_cloud_images(self, cloud_id: str) -> list:
+        """Return the images available in a cloud provider."""
+        return await self.get_cloud_info(cloud_id, "images")
+
+    async def get_cloud_quotas(self, cloud_id: str) -> dict:
+        """Return the quotas available in a cloud provider."""
+        return await self.get_cloud_info(cloud_id, "quotas")
+
+    async def change_auth(self, inf_id: str, new_auth_data: List[Dict[str, str]],
+                          overwrite: Optional[bool] = None) -> None:
+        """Change the Infrastructure Manager auth data associated with an infrastructure."""
+        import json
+        headers = {"Authorization": self.rest_auth_data}
+        url = "%s/infrastructures/%s/authorization" % (self.options.restapi, inf_id)
+        params = {"overwrite": "1"} if overwrite else None
+        await self._request("POST", url, headers=headers, params=params, content=json.dumps(new_auth_data[0]))
