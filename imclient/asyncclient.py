@@ -24,6 +24,8 @@ from typing import Any, AsyncGenerator, Callable, Dict, List, Literal, Optional,
 
 import httpx
 
+from imclient._auth import build_auth_data
+
 
 DescTypes = Literal["radl", "json", "yaml", "yml"]
 AsyncVMGenerator = AsyncGenerator[Tuple[str, Optional[str]], None]
@@ -55,13 +57,10 @@ class AsyncIMClient:
         self.args: List[str] = args
         self.options: Values = options
         self.auth_data: Union[str, List[Dict[str, str]], None] = auth_data
-        # Imported lazily to avoid a module cycle: the sync adapter imports this module.
-        from imclient.imclient import IMClient
-        self.rest_auth_data: str = IMClient.build_auth_data(auth_data)
+        self.rest_auth_data: str = build_auth_data(auth_data)
         self.timeout: Union[float, httpx.Timeout] = timeout if timeout is not None else DEFAULT_TIMEOUT
-        self._http_client: httpx.AsyncClient = httpx.AsyncClient(verify=self.options.verify,
-                                                            timeout=self.timeout,
-                                                            transport=transport)
+        self._http_client: httpx.AsyncClient = httpx.AsyncClient(
+            verify=self.options.verify, timeout=self.timeout, transport=transport)
 
     @staticmethod
     def init_client(im_url: str, auth_data: Union[str, List[Dict[str, str]]], ssl_verify: bool = False,
