@@ -25,6 +25,7 @@ class AsyncRunner:
     """Run coroutines synchronously on one dedicated event loop."""
 
     def __init__(self) -> None:
+        """Create and start the daemon thread that owns the event loop."""
         self._loop = asyncio.new_event_loop()
         self._closed = False
         self._thread = threading.Thread(target=self._run_loop, name="im-client-async", daemon=True)
@@ -36,14 +37,26 @@ class AsyncRunner:
         self._loop.close()
 
     def run(self, awaitable: Awaitable[Any]) -> Any:
-        """Schedule a coroutine and return its result or raise its exception."""
+        """
+        Schedule a coroutine and return its result or raise its exception.
+
+        Arguments:
+           - awaitable: Coroutine to execute on the runner's event loop.
+        Returns: The value returned by the coroutine.
+        Raises: :py:class:`RuntimeError` if called after ``close``, or the coroutine's own exception.
+        """
         if self._closed:
             raise RuntimeError("The IM client is closed")
         future = asyncio.run_coroutine_threadsafe(awaitable, self._loop)
         return future.result()
 
     def close(self) -> None:
-        """Stop the event loop and release its thread."""
+        """
+        Stop the event loop and release its thread.
+
+        The operation is idempotent. Coroutines must not be submitted after closing the runner.
+        Returns: `None`.
+        """
         if self._closed:
             return
         self._closed = True

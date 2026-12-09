@@ -185,11 +185,11 @@ class TestClient(unittest.TestCase):
         return resp
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_list(self, requests):
+    def test_list(self, request_mock):
         """
         Test list operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -227,11 +227,11 @@ class TestClient(unittest.TestCase):
         options.name = False
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_create(self, requests):
+    def test_create(self, request_mock):
         """
         Test create operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -257,11 +257,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_removeresource(self, requests):
+    def test_removeresource(self, request_mock):
         """
         Test removeresource operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -279,11 +279,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_addresource(self, requests):
+    def test_addresource(self, request_mock):
         """
         Test addresource operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -309,11 +309,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_alter(self, requests):
+    def test_alter(self, request_mock):
         """
         Test alter operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -331,11 +331,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_reconfigure(self, requests):
+    def test_reconfigure(self, request_mock):
         """
         Test reconfigure operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -353,11 +353,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_getcontmsg(self, requests):
+    def test_getcontmsg(self, request_mock):
         """
         Test getcontmsg operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -375,11 +375,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_getstate(self, requests):
+    def test_getstate(self, request_mock):
         """
         Test getstate operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -397,11 +397,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_getvminfo(self, requests):
+    def test_getvminfo(self, request_mock):
         """
         Test getvminfo operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -418,11 +418,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_getinfo(self, requests):
+    def test_getinfo(self, request_mock):
         """
         Test getinfo operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -459,11 +459,11 @@ class TestClient(unittest.TestCase):
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
     @patch('builtins.input', return_value='yes')
-    def test_destroy(self, input_mock, requests):
+    def test_destroy(self, input_mock, request_mock):
         """
         Test destroy operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -513,11 +513,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_start(self, requests):
+    def test_start(self, request_mock):
         """
         Test start operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -535,11 +535,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_stop(self, requests):
+    def test_stop(self, request_mock):
         """
         Test stop operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -557,11 +557,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_getradl(self, requests):
+    def test_getradl(self, request_mock):
         """
         Test getradl operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -578,11 +578,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_getvmcontmsg(self, requests):
+    def test_getvmcontmsg(self, request_mock):
         """
         Test getvmcontmsg operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -599,11 +599,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_startvm(self, requests):
+    def test_startvm(self, request_mock):
         """
         Test startvm operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.quiet = False
         options.auth_file = get_abs_path("../../auth.dat")
@@ -621,11 +621,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_stopvm(self, requests):
+    def test_stopvm(self, request_mock):
         """
         Test stopvm operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -643,11 +643,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_rebootvm(self, requests):
+    def test_rebootvm(self, request_mock):
         """
         Test rebootvm operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -665,11 +665,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_getversion(self, requests):
+    def test_getversion(self, request_mock):
         """
         Test getversion operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -686,11 +686,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_export(self, requests):
+    def test_export(self, request_mock):
         """
         Test export operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -707,11 +707,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_import(self, requests):
+    def test_import(self, request_mock):
         """
         Test import operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -729,7 +729,7 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_sshvm(self, requests):
+    def test_sshvm(self, request_mock):
         """
         Test sshvm operation
         """
@@ -741,7 +741,7 @@ class TestClient(unittest.TestCase):
             resp.text = radl
             return resp
 
-        requests.side_effect = get_ssh_response
+        request_mock.side_effect = get_ssh_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -780,7 +780,7 @@ class TestClient(unittest.TestCase):
             resp.text = radl_proxy
             return resp
 
-        requests.side_effect = get_proxy_response
+        request_mock.side_effect = get_proxy_response
 
         out = StringIO()
         oldstdout = sys.stdout
@@ -797,7 +797,7 @@ class TestClient(unittest.TestCase):
         sys.stderr = oldstderr
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_scpvm(self, requests):
+    def test_scpvm(self, request_mock):
         """
         Test scpvm operation
         """
@@ -809,7 +809,7 @@ class TestClient(unittest.TestCase):
             resp.text = radl
             return resp
 
-        requests.side_effect = get_ssh_response
+        request_mock.side_effect = get_ssh_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -842,7 +842,7 @@ class TestClient(unittest.TestCase):
         sys.stderr = oldstderr
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_sshvm_key(self, requests):
+    def test_sshvm_key(self, request_mock):
         """
         Test sshvm operation
         """
@@ -854,7 +854,7 @@ class TestClient(unittest.TestCase):
             resp.text = radl
             return resp
 
-        requests.side_effect = get_ssh_response
+        request_mock.side_effect = get_ssh_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -875,7 +875,7 @@ class TestClient(unittest.TestCase):
         sys.stderr = oldstderr
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_sshvm_via_master(self, requests):
+    def test_sshvm_via_master(self, request_mock):
         """
         Test sshvm operation via master VM
         """
@@ -889,7 +889,7 @@ class TestClient(unittest.TestCase):
             resp.text = next(radl_iter)
             return resp
 
-        requests.side_effect = get_ssh_response
+        request_mock.side_effect = get_ssh_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -920,7 +920,7 @@ class TestClient(unittest.TestCase):
         self.assertEqual(['create', 'test.radl'], args)
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_getoutputs(self, requests):
+    def test_getoutputs(self, request_mock):
         """
         Test getoutputs operation
         """
@@ -934,7 +934,7 @@ class TestClient(unittest.TestCase):
         options.quiet = False
         options.name = False
         options.restapi = "https://localhost:8800"
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         res = main("getoutputs", options, ["infid", "vmid"], parser)
         self.assertEqual(res, True)
         output = out.getvalue().strip()
@@ -962,7 +962,7 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_getcloudimages(self, requests):
+    def test_getcloudimages(self, request_mock):
         """
         Test cloudimages operation
         """
@@ -976,7 +976,7 @@ class TestClient(unittest.TestCase):
         options.quiet = False
         options.name = False
         options.restapi = "https://localhost:8800"
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
 
         res = main("cloudimages", options, ["one"], parser)
         self.assertEqual(res, True)
@@ -988,7 +988,7 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_getcloudusage(self, requests):
+    def test_getcloudusage(self, request_mock):
         """
         Test cloudusage operation
         """
@@ -1002,7 +1002,7 @@ class TestClient(unittest.TestCase):
         options.quiet = True
         options.name = False
         options.restapi = "https://localhost:8800"
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
 
         res = main("cloudusage", options, ["one"], parser)
         self.assertEqual(res, True)
@@ -1011,11 +1011,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_wait(self, requests):
+    def test_wait(self, request_mock):
         """
         Test wait operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -1033,11 +1033,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_create_wait_outputs(self, requests):
+    def test_create_wait_outputs(self, request_mock):
         """
         Test create_wait_outputs operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -1055,11 +1055,11 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
 
     @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
-    def test_change_user(self, requests):
+    def test_change_user(self, request_mock):
         """
         Test create_wait_outputs operation
         """
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
