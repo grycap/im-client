@@ -16,23 +16,21 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-try:
-    # To avoid annoying InsecureRequestWarning messages in some Connectors
-    import requests.packages
-    from requests.packages.urllib3.exceptions import InsecureRequestWarning
-    requests.packages.urllib3.disable_warnings(InsecureRequestWarning)
-except ImportError:
-    pass
-
+import io
 import json
 import os
 import subprocess
 import tempfile
-import time
 from optparse import OptionParser, Option, IndentedHelpFormatter, Values
-from typing import Any, Dict, Generator, List, Optional, Tuple, Union, Literal
+from typing import Any, AsyncGenerator, Dict, Generator, List, Optional, Tuple, Union
 
+import httpx
+import requests
 from radl import radl_parse
+
+from imclient._auth import build_auth_data as _build_auth_data
+from imclient._runner import AsyncRunner
+from imclient.asyncclient import AsyncIMClient, DescTypes
 
 
 class PosOptionParser(OptionParser):
@@ -285,45 +283,124 @@ class CmdScp():
 VMGenerator = Generator[Tuple[str, Optional[str]], None, None]
 
 
-DescTypes = Literal["radl", "json", "yaml", "yml"]
-
-
 class IMClient:
     """
     Class to connect with the Infrastructure Manager
     """
 
-    def __init__(self, options: Values, auth_data: Union[str, List[Dict[str, str]], None], args: List[str]) -> None:
-        self.args: List[str] = args
+    def __init__(self, options: Values, auth_data: Union[str, List[Dict[str, str]], None], args: List[str],
+                 transport: Optional[httpx.AsyncBaseTransport] = None) -> None:
+        # The legacy sync client had no request timeout; retain that behavior.
+        self._async_client = AsyncIMClient(options, auth_data, args, timeout=httpx.Timeout(None),
+                                           transport=transport)
+        self._runner = AsyncRunner()
+        self._closed = False
         self.server: Optional[str] = None
-        self.rest_auth_data: str = IMClient.build_auth_data(auth_data)
         self.options: Values = options
-        self.auth_data: Union[str, List[Dict[str, str]], None] = auth_data
+
+    @property
+    def rest_auth_data(self) -> str:
+        """Return the current authorization value used by the async client."""
+        return self._async_client.rest_auth_data
+
+    @rest_auth_data.setter
+    def rest_auth_data(self, value: str) -> None:
+        self._async_client.rest_auth_data = value
+
+    @property
+    def args(self) -> List[str]:
+        """Return CLI arguments shared with the underlying async client."""
+        return self._async_client.args
+
+    @args.setter
+    def args(self, value: List[str]) -> None:
+        self._async_client.args = value
 
     @staticmethod
-    def build_auth_data(auth_data: Union[str, List[Dict[str, str]], None]) -> str:
-        """
-        Build the value of the Authorization header used to authenticate with the IM REST API.
-
-        Arguments:
-           - auth_data(string or :py:class:`list` of :py:class:`dict` of str objects): Authentication
-             data to access the cloud providers and the IM (as returned by `read_auth_data` function).
-        Returns(string): The string to use as the value of the Authorization header.
-        """
-        rest_auth_data = ""
-        if auth_data:
-            if isinstance(auth_data, str):
-                rest_auth_data = auth_data
-            else:
-                for item in auth_data:
-                    for key, value in item.items():
-                        value = value.replace("\n", "\\\\n")
-                        rest_auth_data += "%s = %s;" % (key, value)
-                    rest_auth_data += "\\n"
-        return rest_auth_data
+    def _requests_request(request: Optional[httpx.Request]) -> Optional[requests.PreparedRequest]:
+        """Convert an HTTPX request into the corresponding prepared requests object."""
+        if request is None:
+            return None
+        return requests.Request(method=request.method, url=str(request.url),
+                                headers=dict(request.headers), data=request.content).prepare()
 
     @staticmethod
-    def init_client(im_url: str, auth_data: Union[str, List[Dict[str, str]]], ssl_verify: bool = False) -> "IMClient":
+    def _requests_response(response: httpx.Response) -> requests.Response:
+        """Convert an HTTPX response for the established requests exception interface."""
+        converted = requests.Response()
+        converted.status_code = response.status_code
+        converted.reason = response.reason_phrase
+        converted.url = str(response.url)
+        converted.headers.update(response.headers)
+        converted._content = response.content
+        converted.raw = io.BytesIO(response.content)
+        converted.encoding = response.encoding
+        try:
+            converted.elapsed = response.elapsed
+        except RuntimeError:
+            # Synthetic responses, such as those from MockTransport, may not have timing information.
+            pass
+        converted.cookies = response.cookies.jar
+        converted.request = IMClient._requests_request(response.request)
+        return converted
+
+    def _run(self, awaitable):
+        """Run an async operation while retaining the sync client's exception types."""
+        try:
+            return self._runner.run(awaitable)
+        except httpx.HTTPStatusError as ex:
+            raise requests.HTTPError(str(ex), response=self._requests_response(ex.response)) from ex
+        except httpx.RequestError as ex:
+            exception_types = (
+                (httpx.ConnectTimeout, requests.ConnectTimeout),
+                (httpx.ReadTimeout, requests.ReadTimeout),
+                (httpx.WriteTimeout, requests.Timeout),
+                (httpx.PoolTimeout, requests.Timeout),
+                (httpx.ProxyError, requests.exceptions.ProxyError),
+                (httpx.UnsupportedProtocol, requests.exceptions.InvalidSchema),
+                (httpx.TooManyRedirects, requests.TooManyRedirects),
+                (httpx.ConnectError, requests.ConnectionError),
+                (httpx.ReadError, requests.ConnectionError),
+                (httpx.WriteError, requests.ConnectionError),
+                (httpx.RemoteProtocolError, requests.ConnectionError),
+                (httpx.TimeoutException, requests.Timeout),
+            )
+            for httpx_type, requests_type in exception_types:
+                if isinstance(ex, httpx_type):
+                    raise requests_type(str(ex), request=IMClient._requests_request(ex.request)) from ex
+            raise requests.RequestException(str(ex), request=IMClient._requests_request(ex.request)) from ex
+
+    def close(self) -> None:
+        """
+        Close the HTTP connection pool and the adapter's event loop.
+
+        This method is idempotent and must be called before discarding the client when deterministic
+        cleanup is required. Regular and async generators must not be used after closing the client.
+        Returns: `None`.
+        """
+        if self._closed:
+            return
+        try:
+            self._run(self._async_client.aclose())
+        finally:
+            self._closed = True
+            self._runner.close()
+
+    def __enter__(self) -> "IMClient":
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+    @staticmethod
+    def init_client(im_url: str, auth_data: Union[str, List[Dict[str, str]]], ssl_verify: bool = False,
+                    transport: Optional[httpx.AsyncBaseTransport] = None) -> "IMClient":
         """
         Create and initialize the IMClient class
         Arguments:
@@ -337,7 +414,7 @@ class IMClient:
         options = {"force": False, "quiet": True, "name": None, "system_name": None}
         options["restapi"] = im_url
         options["verify"] = ssl_verify
-        return IMClient(Values(options), auth_data, [])
+        return IMClient(Values(options), auth_data, [], transport)
 
     @staticmethod
     def _replace_auth_values(value: str) -> str:
@@ -516,7 +593,8 @@ class IMClient:
 
         return radl, desc_type
 
-    def create(self, inf_desc: str, desc_type: DescTypes = "radl", asyncr: bool = False, dry_run: bool = False) -> Any:
+    def create(self, inf_desc: str, desc_type: DescTypes = "radl", asyncr: bool = False,
+               dry_run: bool = False) -> Any:
         """
         Create an infrastructure
         Arguments:
@@ -529,25 +607,7 @@ class IMClient:
         Returns: The ID of the created infrastructure.
         Raises: HTTPError if the creation fails.
         """
-        inf_id = None
-        headers = {"Authorization": self.rest_auth_data}
-        if desc_type == "json":
-            headers["Content-Type"] = "application/json"
-        elif desc_type in "yaml":
-            headers["Content-Type"] = "text/yaml"
-        url = "%s/infrastructures" % self.options.restapi
-        params = {}
-        if asyncr:
-            params["async"] = "yes"
-        if dry_run:
-            params["dry_run"] = "yes"
-        resp = requests.request("POST", url, verify=self.options.verify, headers=headers,
-                                params=params, data=str(inf_desc))
-        resp.raise_for_status()
-        if dry_run:
-            return resp.json()
-        else:
-            return os.path.basename(resp.text)
+        return self._run(self._async_client.create(inf_desc, desc_type, asyncr, dry_run))
 
     def _create(self) -> Any:
         radl_file = self._get_radl(0)
@@ -558,9 +618,7 @@ class IMClient:
         if len(self.args) >= 2:
             asyncr = bool(int(self.args[1]))
 
-        # Read the file
         radl, desc_type = self.read_input_file(radl_file)
-
         return self.create(radl, desc_type, asyncr)
 
     def removeresource(self, inf_id: str, vm_list: List[int], context: Optional[bool] = None) -> List[int]:
@@ -573,14 +631,7 @@ class IMClient:
         Returns: The list of deleted VM IDs.
         Raises: HTTPError if the deletion fails.
         """
-        vm_list_str = ",".join(str(vm_id) for vm_id in vm_list)
-        headers = {"Authorization": self.rest_auth_data}
-        url = "%s/infrastructures/%s/vms/%s" % (self.options.restapi.rstrip("/"), inf_id, vm_list_str)
-        if context is False:
-            url += "?context=0"
-        resp = requests.request("DELETE", url, verify=self.options.verify, headers=headers)
-        resp.raise_for_status()
-        return vm_list
+        return self._run(self._async_client.removeresource(inf_id, vm_list, context))
 
     def _removeresource(self) -> List[int]:
         inf_id = self._get_inf_id()
@@ -610,23 +661,7 @@ class IMClient:
         Returns: The list of added VM IDs.
         Raises: HTTPError if the addition fails.
         """
-        headers = {"Authorization": self.rest_auth_data, "Accept": "application/json"}
-        if desc_type in "yaml":
-            headers["Content-Type"] = "text/yaml"
-        elif desc_type == "json":
-            headers["Content-Type"] = "application/json"
-        url = "%s/infrastructures/%s" % (self.options.restapi, inf_id)
-        params = {}
-        if context is False:
-            params["context"] = "0"
-        resp = requests.request("POST", url, verify=self.options.verify, headers=headers,
-                                data=str(inf_desc), params=params)
-        resp.raise_for_status()
-        vms_id = []
-        for elem in resp.json()["uri-list"]:
-            vms_id.append(os.path.basename(list(elem.values())[0]))
-
-        return vms_id
+        return self._run(self._async_client.addresource(inf_id, inf_desc, desc_type, context))
 
     def _addresource(self) -> List[str]:
         inf_id = self._get_inf_id()
@@ -639,7 +674,6 @@ class IMClient:
                 raise ValueError("The ctxt flag must be 0 or 1")
 
         radl, desc_type = self.read_input_file(radl_file)
-
         return self.addresource(inf_id, radl, desc_type, context)
 
     def alter(self, inf_id: str, vm_id: str, inf_desc: str) -> str:
@@ -652,19 +686,13 @@ class IMClient:
         Returns: The RADL of the modified VM.
         Raises: HTTPError if the alteration fails.
         """
-        headers = {"Authorization": self.rest_auth_data}
-        url = "%s/infrastructures/%s/vms/%s" % (self.options.restapi, inf_id, vm_id)
-        resp = requests.request("PUT", url, verify=self.options.verify, headers=headers, data=str(inf_desc))
-        resp.raise_for_status()
-        return resp.text
+        return self._run(self._async_client.alter(inf_id, vm_id, inf_desc))
 
     def _alter(self) -> str:
         inf_id = self._get_inf_id()
         vm_id = self._get_vm_id()
         radl_file = self._get_radl(2)
-
         radl = radl_parse.parse_radl(radl_file)
-
         return self.alter(inf_id, vm_id, radl)
 
     def reconfigure(self, inf_id: str, inf_desc: str, desc_type: DescTypes = "radl",
@@ -677,18 +705,7 @@ class IMClient:
            - vm_list(list of strings): Optional list of VM IDs to reconfigure (default all).
         Raises: HTTPError if the reconfiguration fails.
         """
-        headers = {"Authorization": self.rest_auth_data}
-        if desc_type == "json":
-            headers["Content-Type"] = "application/json"
-        elif desc_type in "yaml":
-            headers["Content-Type"] = "text/yaml"
-        url = "%s/infrastructures/%s/reconfigure" % (self.options.restapi, inf_id)
-        params = {}
-        if vm_list:
-            params["vm_list"] = ",".join(str(vm_id) for vm_id in vm_list)
-        resp = requests.request("PUT", url, verify=self.options.verify, headers=headers,
-                                data=str(inf_desc), params=params)
-        resp.raise_for_status()
+        return self._run(self._async_client.reconfigure(inf_id, inf_desc, desc_type, vm_list))
 
     def _reconfigure(self) -> None:
         inf_id = self._get_inf_id()
@@ -700,7 +717,6 @@ class IMClient:
             vm_list = [int(vm_id) for vm_id in self.args[2].split(",")]
 
         if radl_file:
-            # Read the file
             radl, desc_type = self.read_input_file(radl_file)
 
         return self.reconfigure(inf_id, radl, desc_type, vm_list)
@@ -715,11 +731,7 @@ class IMClient:
         Returns: The value of the property.
         Raises: HTTPError if the operation fails.
         """
-        headers = {"Authorization": self.rest_auth_data, "Accept": "application/json"}
-        url = "%s/infrastructures/%s/%s" % (self.options.restapi, inf_id, prop)
-        resp = requests.request("GET", url, verify=self.options.verify, headers=headers)
-        resp.raise_for_status()
-        return resp.json()[prop]
+        return self._run(self._async_client.get_infra_property(inf_id, prop))
 
     def _get_infra_property(self, prop: str) -> Any:
         inf_id = self._get_inf_id()
@@ -730,7 +742,8 @@ class IMClient:
         vm_id = self._get_vm_id()
         return self.getvminfo(inf_id, vm_id, "contmsg")
 
-    def getvminfo(self, inf_id: str, vm_id: str, prop: Optional[str] = None, system_name: Optional[str] = None) -> str:
+    def getvminfo(self, inf_id: str, vm_id: str, prop: Optional[str] = None,
+                  system_name: Optional[str] = None) -> str:
         """
         Get VM info.
 
@@ -742,25 +755,7 @@ class IMClient:
         Returns: The value of the property.
         Raises: HTTPError if the operation fails.
         """
-        headers = {"Authorization": self.rest_auth_data}
-        url = "%s/infrastructures/%s/vms/%s" % (self.options.restapi, inf_id, vm_id)
-        if prop and not system_name:
-            url += "/" + prop
-        resp = requests.request("GET", url, verify=self.options.verify, headers=headers)
-        resp.raise_for_status()
-        if system_name:
-            radl_info = radl_parse.parse_radl(resp.text)
-            if radl_info.systems[0].name == system_name:
-                if prop:
-                    info = radl_info.systems[0].getValue(prop)
-                else:
-                    info = resp.text
-            else:
-                info = ""
-        else:
-            info = resp.text
-
-        return info
+        return self._run(self._async_client.getvminfo(inf_id, vm_id, prop, system_name))
 
     def _getvminfo(self) -> str:
         inf_id = self._get_inf_id()
@@ -772,15 +767,23 @@ class IMClient:
 
         return self.getvminfo(inf_id, vm_id, prop)
 
+    def _iterate_async(self, async_generator: AsyncGenerator) -> Generator:
+        """Consume an async generator lazily through the adapter's event loop."""
+        try:
+            while True:
+                try:
+                    yield self._run(async_generator.__anext__())
+                except StopAsyncIteration:
+                    return
+        finally:
+            if not self._closed:
+                self._run(async_generator.aclose())
+
     def _get_vms_info_generator(self, inf_id: str, vm_ids: List[str], prop: Optional[str],
                                 system_name: Optional[str]) -> VMGenerator:
         """Helper function to return a generator."""
-        for vm_id in vm_ids:
-            try:
-                radl = self.getvminfo(inf_id, vm_id, prop, system_name)
-            except Exception:
-                radl = None
-            yield vm_id, radl
+        async_generator = self._async_client._get_vms_info_generator(inf_id, vm_ids, prop, system_name)
+        return self._iterate_async(async_generator)
 
     def getinfo(self, inf_id: str, prop: Optional[str] = None, system_name: Optional[str] = None) -> VMGenerator:
         """
@@ -793,15 +796,8 @@ class IMClient:
         Returns: A generator yielding the property for each VM in the infrastructure.
         Raises: HTTPError if the operation fails.
         """
-        headers = {"Authorization": self.rest_auth_data, "Accept": "application/json"}
-        url = "%s/infrastructures/%s" % (self.options.restapi, inf_id)
-        resp = requests.request("GET", url, verify=self.options.verify, headers=headers)
-        resp.raise_for_status()
-        vm_ids = []
-        for elem in resp.json()["uri-list"]:
-            vm_ids.append(os.path.basename(list(elem.values())[0]))
-
-        return self._get_vms_info_generator(inf_id, vm_ids, prop, system_name)
+        async_generator = self._run(self._async_client.getinfo(inf_id, prop, system_name))
+        return self._iterate_async(async_generator)
 
     def _getinfo(self) -> VMGenerator:
         inf_id = self._get_inf_id()
@@ -821,15 +817,7 @@ class IMClient:
                               Default `False`.
         Raises: HTTPError if the deletion fails.
         """
-        headers = {"Authorization": self.rest_auth_data}
-        url = "%s/infrastructures/%s" % (self.options.restapi, inf_id)
-        params = {}
-        if self.options.force:
-            params["force"] = "yes"
-        if asyncr:
-            params["async"] = "yes"
-        resp = requests.request("DELETE", url, verify=self.options.verify, headers=headers, params=params)
-        resp.raise_for_status()
+        return self._run(self._async_client.destroy(inf_id, asyncr))
 
     def _destroy(self):
         inf_id = self._get_inf_id()
@@ -853,17 +841,7 @@ class IMClient:
         Returns: The list of infrastructure IDs matching the filter.
         Raises: HTTPError if the operation fails.
         """
-        headers = {"Authorization": self.rest_auth_data, "Accept": "application/json"}
-        url = "%s/infrastructures" % self.options.restapi
-        if flt:
-            url += "?filter=%s" % flt
-        resp = requests.request("GET", url, verify=self.options.verify, headers=headers)
-        resp.raise_for_status()
-        res = []
-        for elem in resp.json()["uri-list"]:
-            res.append(os.path.basename(list(elem.values())[0]))
-
-        return res
+        return self._run(self._async_client.list_infras(flt))
 
     def _list_infras(self, show_name: bool = False, flt: Optional[str] = None) -> Union[List[str], Dict[str, str]]:
         if flt is None and len(self.args) >= 1:
@@ -894,7 +872,7 @@ class IMClient:
            - inf_id(string): Infrastructure ID.
         Raises: HTTPError if the operation fails.
         """
-        self.infra_op(inf_id, "start")
+        return self._run(self._async_client.start_infra(inf_id))
 
     def stop_infra(self, inf_id: str) -> None:
         """
@@ -904,7 +882,7 @@ class IMClient:
            - inf_id(string): Infrastructure ID.
         Raises: HTTPError if the operation fails.
         """
-        self.infra_op(inf_id, "stop")
+        return self._run(self._async_client.stop_infra(inf_id))
 
     def infra_op(self, inf_id: str, operation: str) -> None:
         """
@@ -915,10 +893,7 @@ class IMClient:
            - operation(string): Operation to call: "start" or "stop".
         Raises: HTTPError if the operation fails.
         """
-        headers = {"Authorization": self.rest_auth_data}
-        url = "%s/infrastructures/%s/%s" % (self.options.restapi, inf_id, operation)
-        resp = requests.request("PUT", url, verify=self.options.verify, headers=headers)
-        resp.raise_for_status()
+        return self._run(self._async_client.infra_op(inf_id, operation))
 
     def _infra_op(self, operation: str) -> None:
         inf_id = self._get_inf_id()
@@ -933,7 +908,7 @@ class IMClient:
            - vm_id(string): VM ID.
         Raises: HTTPError if the operation fails.
         """
-        self.vm_op(inf_id, vm_id, "start")
+        return self._run(self._async_client.start_vm(inf_id, vm_id))
 
     def stop_vm(self, inf_id: str, vm_id: str) -> None:
         """
@@ -944,7 +919,7 @@ class IMClient:
            - vm_id(string): VM ID.
         Raises: HTTPError if the operation fails.
         """
-        self.vm_op(inf_id, vm_id, "stop")
+        return self._run(self._async_client.stop_vm(inf_id, vm_id))
 
     def reboot_vm(self, inf_id: str, vm_id: str) -> None:
         """
@@ -955,7 +930,7 @@ class IMClient:
            - vm_id(string): VM ID.
         Raises: HTTPError if the operation fails.
         """
-        self.vm_op(inf_id, vm_id, "reboot")
+        return self._run(self._async_client.reboot_vm(inf_id, vm_id))
 
     def vm_op(self, inf_id: str, vm_id: str, operation: str) -> None:
         """
@@ -967,10 +942,7 @@ class IMClient:
            - operation(string): Operation to call: "start", "stop" or "reboot".
         Raises: HTTPError if the operation fails.
         """
-        headers = {"Authorization": self.rest_auth_data}
-        url = "%s/infrastructures/%s/vms/%s/%s" % (self.options.restapi, inf_id, vm_id, operation)
-        resp = requests.request("PUT", url, verify=self.options.verify, headers=headers)
-        resp.raise_for_status()
+        return self._run(self._async_client.vm_op(inf_id, vm_id, operation))
 
     def _vm_op(self, operation: str) -> None:
         inf_id = self._get_inf_id()
@@ -1053,10 +1025,7 @@ class IMClient:
         Returns: The version string.
         Raises: HTTPError if the operation fails.
         """
-        url = "%s/version" % self.options.restapi
-        resp = requests.request("GET", url, verify=self.options.verify)
-        resp.raise_for_status()
-        return resp.text
+        return self._run(self._async_client.getversion())
 
     def export_data(self, inf_id: str, delete: Optional[bool] = None) -> dict:
         """
@@ -1069,16 +1038,7 @@ class IMClient:
         Returns: The json data of the infrastructure.
         Raises: HTTPError if the operation fails.
         """
-        if len(self.args) >= 2:
-            delete = bool(int(self.args[1]))
-
-        headers = {"Authorization": self.rest_auth_data, "Accept": "application/json"}
-        url = "%s/infrastructures/%s/data" % (self.options.restapi, inf_id)
-        if delete:
-            url += "?delete=yes"
-        resp = requests.request("GET", url, verify=self.options.verify, headers=headers)
-        resp.raise_for_status()
-        return resp.json()["data"]
+        return self._run(self._async_client.export_data(inf_id, delete))
 
     def _export_data(self) -> dict:
         inf_id = self._get_inf_id()
@@ -1096,11 +1056,7 @@ class IMClient:
         Returns: The ID of the imported infrastructure.
         Raises: HTTPError if the operation fails.
         """
-        headers = {"Authorization": self.rest_auth_data}
-        url = "%s/infrastructures" % self.options.restapi
-        resp = requests.request("PUT", url, verify=self.options.verify, headers=headers, data=data)
-        resp.raise_for_status()
-        return os.path.basename(resp.text)
+        return self._run(self._async_client.import_data(data))
 
     def _import_data(self) -> str:
         if len(self.args) >= 1:
@@ -1124,7 +1080,7 @@ class IMClient:
         Returns: The list of images available in the cloud provider.
         Raises: HTTPError if the operation fails.
         """
-        return self.get_cloud_info(cloud_id, "images")
+        return self._run(self._async_client.get_cloud_images(cloud_id))
 
     def get_cloud_quotas(self, cloud_id: str) -> dict:
         """
@@ -1135,9 +1091,9 @@ class IMClient:
         Returns: The quotas available in the cloud provider.
         Raises: HTTPError if the operation fails.
         """
-        return self.get_cloud_info(cloud_id, "quotas")
+        return self._run(self._async_client.get_cloud_quotas(cloud_id))
 
-    def get_cloud_info(self, cloud_id: str, operation: str) -> requests.Response:
+    def get_cloud_info(self, cloud_id: str, operation: str) -> Union[list, dict]:
         """
         Get Cloud provider info
 
@@ -1147,11 +1103,7 @@ class IMClient:
         Returns: The response of the REST API call with the requested information.
         Raises: HTTPError if the operation fails.
         """
-        headers = {"Authorization": self.rest_auth_data, "Accept": "application/json"}
-        url = "%s/clouds/%s/%s" % (self.options.restapi, cloud_id, operation)
-        resp = requests.request("GET", url, verify=self.options.verify, headers=headers)
-        resp.raise_for_status()
-        return resp.json()[operation]
+        return self._run(self._async_client.get_cloud_info(cloud_id, operation))
 
     def _get_cloud_info(self, operation: str) -> list | dict:
         if not len(self.args) >= 1:
@@ -1161,38 +1113,20 @@ class IMClient:
         return self.get_cloud_info(cloud_id, operation)
 
     def _wait(self):
-        self._get_inf_id()
+        inf_id = self._get_inf_id()
         max_time = 36000  # 10h
         if len(self.args) >= 2:
             max_time = int(self.args[1])
-        unknown_count = 0
-        wait = 0
-        state = "pending"
-        while state in ["pending", "running", "unknown"] and unknown_count < 3 and wait < max_time:
 
-            try:
-                res = self._get_infra_property("state")
-                state = res['state']
-            except Exception:
-                state = "unknown"
+        def print_state(state: str) -> None:
+            if state in ["pending", "running", "unknown"] and not self.options.quiet:
+                print("The infrastructure is in state: %s. Wait ..." % state)
 
-            if state == "unknown":
-                unknown_count += 1
+        return self._run(self._async_client._wait(inf_id, max_time, on_poll=print_state,
+                                                  error_type=Exception))
 
-            if state in ["pending", "running", "unknown"]:
-                if not self.options.quiet:
-                    print("The infrastructure is in state: %s. Wait ..." % state)
-                time.sleep(30)
-                wait += 30
-
-        if state == "configured":
-            return "The infrastructure is in state: %s" % state
-        elif wait >= max_time:
-            raise TimeoutError("Timeout waiting.")
-        else:
-            raise Exception("The infrastructure is in state: %s" % state)
-
-    def change_auth(self, inf_id: str, new_auth_data: List[Dict[str, str]], overwrite: Optional[bool] = None) -> None:
+    def change_auth(self, inf_id: str, new_auth_data: List[Dict[str, str]],
+                    overwrite: Optional[bool] = None) -> None:
         """
         Change ownership of an infrastructure
 
@@ -1203,13 +1137,7 @@ class IMClient:
                                  Default `False`.
         Raises: HTTPError if the operation fails.
         """
-        headers = {"Authorization": self.rest_auth_data}
-        url = "%s/infrastructures/%s/authorization" % (self.options.restapi, inf_id)
-        if overwrite:
-            url += "?overwrite=1"
-        resp = requests.request("POST", url, verify=self.options.verify,
-                                headers=headers, data=json.dumps(new_auth_data[0]))
-        resp.raise_for_status()
+        return self._run(self._async_client.change_auth(inf_id, new_auth_data, overwrite))
 
     def _change_auth(self):
         inf_id = self._get_inf_id()

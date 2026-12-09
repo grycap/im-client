@@ -147,3 +147,7 @@ IM-client: 2.0.0
 IM-client: 2.1.0
     * Add an asynchronous client (AsyncIMClient) based on httpx with a configurable
       per-request timeout and connection reuse.
+
+Unreleased
+    * Use AsyncIMClient as the single REST implementation, retaining IMClient as
+      a synchronous compatibility facade with the existing public interface.

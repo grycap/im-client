@@ -7,10 +7,33 @@ Prerequisites
 -------------
 
 The :program:`im_client` needs at least Python 3.8 to run.
-It also needs the Python library `requests`, `radl` and `netaddr` to be installed.
+It also needs the Python libraries `httpx`, `requests`, `radl` and `netaddr` to be installed.
 You can install it using pip with the following command:
 
-   $ pip install requests radl netaddr
+   $ pip install httpx requests radl netaddr
+
+Python Clients
+--------------
+
+:class:`imclient.AsyncIMClient` contains the HTTP implementation for both Python
+clients. Existing synchronous applications can continue using
+:class:`imclient.IMClient`, which delegates to the async implementation without
+changing its methods, return values, or ``requests`` exception types.
+
+The synchronous client owns a connection pool and a background event loop.
+Release these resources with ``close()`` or a context manager::
+
+   with IMClient.init_client(im_url, auth_data) as client:
+       inf_id = client.create(inf_desc)
+
+Asynchronous applications should use ``AsyncIMClient`` directly::
+
+   async with AsyncIMClient.init_client(im_url, auth_data) as client:
+       inf_id = await client.create(inf_desc)
+
+Both ``init_client`` methods also accept an optional
+:class:`httpx.AsyncBaseTransport` through the ``transport`` argument. This is
+primarily useful for testing without network access.
 
 Invocation
 ----------

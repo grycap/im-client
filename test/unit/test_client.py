@@ -20,6 +20,7 @@ import unittest
 import sys
 import os
 import json
+import tempfile
 from io import StringIO
 
 sys.path.append("..")
@@ -27,7 +28,7 @@ sys.path.append(".")
 
 from imclient import IMClient
 from imclient.cli import main, get_parser
-from mock import patch, MagicMock
+from mock import patch, MagicMock, AsyncMock
 from urllib.parse import urlparse
 
 
@@ -42,7 +43,17 @@ class TestClient(unittest.TestCase):
     """
 
     @staticmethod
-    def get_response(method, url, verify, cert=None, headers=None, data=None, params=None):
+    def get_options():
+        """Return options with concrete values required by the HTTPX client."""
+        options = MagicMock()
+        options.verify = False
+        options.force = False
+        options.yes = False
+        options.system_name = None
+        return options
+
+    @staticmethod
+    def get_response(method, url, verify=None, cert=None, headers=None, data=None, params=None, **kwargs):
         resp = MagicMock()
         parts = urlparse(url)
         url = parts[2]
@@ -173,13 +184,13 @@ class TestClient(unittest.TestCase):
 
         return resp
 
-    @patch('requests.request')
-    def test_list(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_list(self, request_mock):
         """
         Test list operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.verify = False
@@ -215,13 +226,13 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
         options.name = False
 
-    @patch('requests.request')
-    def test_create(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_create(self, request_mock):
         """
         Test create operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -245,13 +256,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("Infrastructure successfully created with ID: inf1", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_removeresource(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_removeresource(self, request_mock):
         """
         Test removeresource operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.restapi = "https://localhost:8800"
         options.quiet = False
         options.name = False
@@ -267,13 +278,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("Resources with IDs: 1 successfully deleted.", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_addresource(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_addresource(self, request_mock):
         """
         Test addresource operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -297,13 +308,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("Resources with IDs: 1 successfully added.", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_alter(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_alter(self, request_mock):
         """
         Test alter operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -319,13 +330,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("VM successfully modified.", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_reconfigure(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_reconfigure(self, request_mock):
         """
         Test reconfigure operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -341,13 +352,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("Infrastructure successfully reconfigured.", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_getcontmsg(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_getcontmsg(self, request_mock):
         """
         Test getcontmsg operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -363,13 +374,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("Msg Contextualizator: \n\ncontmsg", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_getstate(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_getstate(self, request_mock):
         """
         Test getstate operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -385,13 +396,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("The infrastructure is in state: running\nVM ID: vm1 is in state: running.", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_getvminfo(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_getvminfo(self, request_mock):
         """
         Test getvminfo operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.name = False
@@ -406,13 +417,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("radltest", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_getinfo(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_getinfo(self, request_mock):
         """
         Test getinfo operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -446,14 +457,14 @@ class TestClient(unittest.TestCase):
         self.assertIn("Info about VM with ID: vm1\n1", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
     @patch('builtins.input', return_value='yes')
-    def test_destroy(self, input_mock, requests):
+    def test_destroy(self, input_mock, request_mock):
         """
         Test destroy operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -501,13 +512,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("Infrastructure successfully destroyed", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_start(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_start(self, request_mock):
         """
         Test start operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -523,13 +534,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("Infrastructure successfully started", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_stop(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_stop(self, request_mock):
         """
         Test stop operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -545,13 +556,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("Infrastructure successfully stopped", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_getradl(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_getradl(self, request_mock):
         """
         Test getradl operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.name = False
@@ -566,13 +577,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("radltest", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_getvmcontmsg(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_getvmcontmsg(self, request_mock):
         """
         Test getvmcontmsg operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.name = False
@@ -587,13 +598,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("getvmcontmsg", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_startvm(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_startvm(self, request_mock):
         """
         Test startvm operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.quiet = False
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
@@ -609,13 +620,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("VM successfully started", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_stopvm(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_stopvm(self, request_mock):
         """
         Test stopvm operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -631,13 +642,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("VM successfully stopped", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_rebootvm(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_rebootvm(self, request_mock):
         """
         Test rebootvm operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -653,13 +664,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("VM successfully rebooted", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_getversion(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_getversion(self, request_mock):
         """
         Test getversion operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.name = False
@@ -674,13 +685,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("1.0", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_export(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_export(self, request_mock):
         """
         Test export operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.name = False
@@ -695,13 +706,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("strinf", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_import(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_import(self, request_mock):
         """
         Test import operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -717,8 +728,8 @@ class TestClient(unittest.TestCase):
         self.assertIn("New Inf: newinfid", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_sshvm(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_sshvm(self, request_mock):
         """
         Test sshvm operation
         """
@@ -730,8 +741,8 @@ class TestClient(unittest.TestCase):
             resp.text = radl
             return resp
 
-        requests.side_effect = get_ssh_response
-        options = MagicMock()
+        request_mock.side_effect = get_ssh_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.name = False
@@ -769,7 +780,7 @@ class TestClient(unittest.TestCase):
             resp.text = radl_proxy
             return resp
 
-        requests.side_effect = get_proxy_response
+        request_mock.side_effect = get_proxy_response
 
         out = StringIO()
         oldstdout = sys.stdout
@@ -785,8 +796,8 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
         sys.stderr = oldstderr
 
-    @patch('requests.request')
-    def test_scpvm(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_scpvm(self, request_mock):
         """
         Test scpvm operation
         """
@@ -798,8 +809,8 @@ class TestClient(unittest.TestCase):
             resp.text = radl
             return resp
 
-        requests.side_effect = get_ssh_response
-        options = MagicMock()
+        request_mock.side_effect = get_ssh_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.name = False
@@ -830,8 +841,8 @@ class TestClient(unittest.TestCase):
         sys.stdout = oldstdout
         sys.stderr = oldstderr
 
-    @patch('requests.request')
-    def test_sshvm_key(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_sshvm_key(self, request_mock):
         """
         Test sshvm operation
         """
@@ -843,8 +854,8 @@ class TestClient(unittest.TestCase):
             resp.text = radl
             return resp
 
-        requests.side_effect = get_ssh_response
-        options = MagicMock()
+        request_mock.side_effect = get_ssh_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.name = False
@@ -858,13 +869,13 @@ class TestClient(unittest.TestCase):
         res = main("sshvm", options, ["infid", "vmid", "1"], parser)
         self.assertEqual(res, True)
         output = out.getvalue().strip()
-        self.assertIn("ssh -p 1022 -i /tmp/", output)
+        self.assertIn("ssh -p 1022 -i %s/" % tempfile.gettempdir(), output)
         self.assertIn(" -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no ubuntu@10.0.0.1", output)
         sys.stdout = oldstdout
         sys.stderr = oldstderr
 
-    @patch('requests.request')
-    def test_sshvm_via_master(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_sshvm_via_master(self, request_mock):
         """
         Test sshvm operation via master VM
         """
@@ -878,8 +889,8 @@ class TestClient(unittest.TestCase):
             resp.text = next(radl_iter)
             return resp
 
-        requests.side_effect = get_ssh_response
-        options = MagicMock()
+        request_mock.side_effect = get_ssh_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.name = False
@@ -893,7 +904,7 @@ class TestClient(unittest.TestCase):
         res = main("sshvm", options, ["infid", "vmid", "1"], parser)
         self.assertEqual(res, True)
         output = out.getvalue().strip()
-        self.assertIn("ssh -p 22 -i /tmp/", output)
+        self.assertIn("ssh -p 22 -i %s/" % tempfile.gettempdir(), output)
         self.assertIn(" -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no"
                       " -o 'ProxyCommand=ssh -W %h:%p -i /var/tmp/ubuntu_ubuntu_10.0.0.2.pem -p 22"
                       " -o StrictHostKeyChecking=no ubuntu@8.8.8.8' ubuntu@10.0.0.2", output)
@@ -908,12 +919,12 @@ class TestClient(unittest.TestCase):
         (_, args) = parser.parse_args(["create", "test.radl"])
         self.assertEqual(['create', 'test.radl'], args)
 
-    @patch('requests.request')
-    def test_getoutputs(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_getoutputs(self, request_mock):
         """
         Test getoutputs operation
         """
-        options = MagicMock()
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         parser = MagicMock()
 
@@ -923,7 +934,7 @@ class TestClient(unittest.TestCase):
         options.quiet = False
         options.name = False
         options.restapi = "https://localhost:8800"
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
         res = main("getoutputs", options, ["infid", "vmid"], parser)
         self.assertEqual(res, True)
         output = out.getvalue().strip()
@@ -950,12 +961,12 @@ class TestClient(unittest.TestCase):
                       "[-a|--auth_file <filename>] operation op_parameters", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_getcloudimages(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_getcloudimages(self, request_mock):
         """
         Test cloudimages operation
         """
-        options = MagicMock()
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         parser = MagicMock()
 
@@ -965,7 +976,7 @@ class TestClient(unittest.TestCase):
         options.quiet = False
         options.name = False
         options.restapi = "https://localhost:8800"
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
 
         res = main("cloudimages", options, ["one"], parser)
         self.assertEqual(res, True)
@@ -976,12 +987,12 @@ class TestClient(unittest.TestCase):
         self.assertIn('"name": "image2"', output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_getcloudusage(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_getcloudusage(self, request_mock):
         """
         Test cloudusage operation
         """
-        options = MagicMock()
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         parser = MagicMock()
 
@@ -991,7 +1002,7 @@ class TestClient(unittest.TestCase):
         options.quiet = True
         options.name = False
         options.restapi = "https://localhost:8800"
-        requests.side_effect = self.get_response
+        request_mock.side_effect = self.get_response
 
         res = main("cloudusage", options, ["one"], parser)
         self.assertEqual(res, True)
@@ -999,13 +1010,13 @@ class TestClient(unittest.TestCase):
         self.assertEqual({'cores': {'used': 5, 'limit': -1}}, output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_wait(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_wait(self, request_mock):
         """
         Test wait operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = False
@@ -1021,13 +1032,13 @@ class TestClient(unittest.TestCase):
         self.assertIn("The infrastructure is in state: configured", output)
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_create_wait_outputs(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_create_wait_outputs(self, request_mock):
         """
         Test create_wait_outputs operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = True
@@ -1043,13 +1054,13 @@ class TestClient(unittest.TestCase):
         self.assertEqual(output, {"infid": "inf1", "output1": "value1", "output2": "value2"})
         sys.stdout = oldstdout
 
-    @patch('requests.request')
-    def test_change_user(self, requests):
+    @patch('httpx.AsyncClient.request', new_callable=AsyncMock)
+    def test_change_user(self, request_mock):
         """
         Test create_wait_outputs operation
         """
-        requests.side_effect = self.get_response
-        options = MagicMock()
+        request_mock.side_effect = self.get_response
+        options = self.get_options()
         options.auth_file = get_abs_path("../../auth.dat")
         options.restapi = "https://localhost:8800"
         options.quiet = True
@@ -1086,9 +1097,9 @@ class TestClient(unittest.TestCase):
                       """id = a3; type = OpenNebula; username = someuser; password   =   "some;'pass" """,
                       """id = a4; type = EC2; username =someuser; password='some;"pass' """]
         auth = IMClient.read_auth_data(auth_lines)
-        client = IMClient.init_client("https://im.egi.eu/im", auth)
-        self.assertEqual(client.options.restapi, "https://im.egi.eu/im")
-        self.assertEqual(client.options.verify, False)
+        with IMClient.init_client("https://im.egi.eu/im", auth) as client:
+            self.assertEqual(client.options.restapi, "https://im.egi.eu/im")
+            self.assertEqual(client.options.verify, False)
 
 
 if __name__ == '__main__':
