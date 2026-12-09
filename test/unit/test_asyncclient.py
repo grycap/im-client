@@ -186,7 +186,7 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
 
         async with AsyncIMClient.init_client(IM_URL, AUTH, timeout=5.0,
                                              transport=httpx.MockTransport(handler)) as client:
-            self.assertEqual(client._client.timeout.connect, 5.0)
+            self.assertEqual(client._http_client.timeout.connect, 5.0)
             with self.assertRaises(httpx.TimeoutException):
                 await client.create("system node ()")
 
@@ -247,7 +247,7 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
         finally:
             client.close()
 
-        self.assertTrue(client._async_client._client.is_closed)
+        self.assertTrue(client._async_client._http_client.is_closed)
 
     async def test_sync_adapter_inside_running_loop(self):
         """The sync facade can run while the calling thread owns another event loop."""
@@ -314,7 +314,7 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
         """
         client = AsyncIMClient.init_client(IM_URL, AUTH, transport=httpx.MockTransport(lambda r: None))
         await client.aclose()
-        self.assertTrue(client._client.is_closed)
+        self.assertTrue(client._http_client.is_closed)
 
 
 if __name__ == '__main__':

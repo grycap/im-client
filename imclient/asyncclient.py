@@ -59,7 +59,7 @@ class AsyncIMClient:
         from imclient.imclient import IMClient
         self.rest_auth_data: str = IMClient.build_auth_data(auth_data)
         self.timeout: Union[float, httpx.Timeout] = timeout if timeout is not None else DEFAULT_TIMEOUT
-        self._client: httpx.AsyncClient = httpx.AsyncClient(verify=self.options.verify,
+        self._http_client: httpx.AsyncClient = httpx.AsyncClient(verify=self.options.verify,
                                                             timeout=self.timeout,
                                                             transport=transport)
 
@@ -100,12 +100,12 @@ class AsyncIMClient:
         context manager to close it automatically.
         Returns: `None`.
         """
-        await self._client.aclose()
+        await self._http_client.aclose()
 
     async def _request(self, method: str, url: str, headers: Optional[Dict[str, str]] = None,
                        params: Optional[Dict[str, str]] = None, content: Optional[str] = None) -> httpx.Response:
         """Perform a REST request and raise for non-successful responses."""
-        resp = await self._client.request(method, url, headers=headers, params=params, content=content)
+        resp = await self._http_client.request(method, url, headers=headers, params=params, content=content)
         resp.raise_for_status()
         return resp
 
